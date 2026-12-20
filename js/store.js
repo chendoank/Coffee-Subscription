@@ -177,6 +177,9 @@ window.CoffeeApp = window.CoffeeApp || {};
   function addClaim(data) {
     const rec = normalizeClaim(data);
     if (!rec.Claim_ID) throw new Error('Claim_ID is required.');
+    if (!App.formulas.DRINKS.includes(rec.Drink_Choice)) {
+      throw new Error('Drink_Choice is required and must be a valid drink.');
+    }
     if (state.claims.some((c) => c.Claim_ID === rec.Claim_ID)) {
       throw new Error(`Claim_ID "${rec.Claim_ID}" already exists.`);
     }
@@ -190,6 +193,9 @@ window.CoffeeApp = window.CoffeeApp || {};
     if (idx === -1) throw new Error('Claim not found.');
     const rec = normalizeClaim({ ...state.claims[idx], ...data });
     if (!rec.Claim_ID) throw new Error('Claim_ID is required.');
+    if (!App.formulas.DRINKS.includes(rec.Drink_Choice)) {
+      throw new Error('Drink_Choice is required and must be a valid drink.');
+    }
     if (
       rec.Claim_ID !== originalId &&
       state.claims.some((c) => c.Claim_ID === rec.Claim_ID)

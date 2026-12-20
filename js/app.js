@@ -1126,8 +1126,8 @@ window.CoffeeApp = window.CoffeeApp || {};
             </div>
 
             <div class="form-field">
-              <label class="form-label"><span>Drink Choice</span></label>
-              <div class="choice-grid cols-3">
+              <label class="form-label"><span>Drink Choice *</span></label>
+              <div class="choice-grid cols-3" role="group" aria-label="Drink choice, required" aria-required="true">
                 ${formulas.DRINKS.map(
                   (drink) => `
                   <button type="button" class="choice-card ${d.Drink_Choice === drink ? 'active' : ''}" data-action="select-drink" data-value="${escapeHtml(drink)}">
@@ -1343,6 +1343,11 @@ window.CoffeeApp = window.CoffeeApp || {};
       }
     } else if (nav.view === 'Claims_Form') {
       const d = nav.formDraft;
+      if (!formulas.DRINKS.includes(d.Drink_Choice)) {
+        nav.formError = 'Choose a drink before saving the claim.';
+        render();
+        return;
+      }
       if (!String(d.Claim_ID || '').trim()) {
         nav.formError = 'Claim_ID is required.';
         render();
@@ -1476,6 +1481,7 @@ window.CoffeeApp = window.CoffeeApp || {};
       case 'select-drink':
         if (nav.formDraft) {
           nav.formDraft.Drink_Choice = el.dataset.value;
+          nav.formError = '';
           render();
         }
         break;
