@@ -61,7 +61,7 @@ window.CoffeeApp = window.CoffeeApp || {};
             reject(error);
           }
         });
-        client.requestAccessToken({ prompt: 'select_account' });
+        client.requestAccessToken({ prompt: 'consent' });
       } catch (error) {
         reject(error);
       }
