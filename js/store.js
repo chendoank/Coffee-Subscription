@@ -1,6 +1,5 @@
 /* ============================================================
-   Data Store — localStorage persistence matching
-   COFFEE SUBSCRIPTION DB (Subscribers & Claims tables)
+   Shared Google Sheets data store
    ============================================================ */
 window.CoffeeApp = window.CoffeeApp || {};
 
@@ -77,12 +76,17 @@ window.CoffeeApp = window.CoffeeApp || {};
 
   const initialDb = loadJSON(STORAGE_KEY, { subscribers: [], claims: [] });
   const state = {
-    subscribers: Array.isArray(initialDb.subscribers)
-      ? initialDb.subscribers.map(normalizeSubscriber)
-      : [],
-    claims: Array.isArray(initialDb.claims)
-      ? initialDb.claims.map(normalizeClaim)
-      : [],
+    subscribers: [],
+    claims: [],
+    legacyDatabase: {
+      subscribers: Array.isArray(initialDb.subscribers)
+        ? initialDb.subscribers.map(normalizeSubscriber)
+        : [],
+      claims: Array.isArray(initialDb.claims)
+        ? initialDb.claims.map(normalizeClaim)
+        : [],
+    },
+    sharedReady: false,
     settings: loadJSON(SETTINGS_KEY, {
       Search_Keyword: '',
       'Country Option': 'Indonesia',
@@ -92,13 +96,6 @@ window.CoffeeApp = window.CoffeeApp || {};
     }),
   };
 
-  function persist() {
-    saveJSON(STORAGE_KEY, {
-      subscribers: state.subscribers,
-      claims: state.claims,
-    });
-  }
-
   function persistSettings() {
     saveJSON(SETTINGS_KEY, state.settings);
   }
@@ -107,6 +104,37 @@ window.CoffeeApp = window.CoffeeApp || {};
     return state.subscribers.map((s) =>
       App.formulas.computeSubscriber(s, state.claims)
     );
+  }
+
+  function loadSharedDatabase(database) {
+    state.subscribers = database.subscribers.map(normalizeSubscriber);
+    state.claims = database.claims.map(normalizeClaim);
+    state.sharedReady = true;
+    return {
+      sharedSubscribers: state.subscribers.length,
+      sharedClaims: state.claims.length,
+      legacySubscribers: state.legacyDatabase.subscribers.length,
+      legacyClaims: state.legacyDatabase.claims.length,
+    };
+  }
+
+  async function importLegacyDatabase() {
+    const database = {
+      subscribers: state.legacyDatabase.subscribers,
+      claims: state.legacyDatabase.claims,
+    };
+    await App.googleSheets.replaceDatabase(database);
+    state.subscribers = database.subscribers.slice();
+    state.claims = database.claims.slice();
+    state.legacyDatabase = { subscribers: [], claims: [] };
+    saveJSON(STORAGE_KEY, { subscribers: [], claims: [] });
+  }
+
+  async function reloadSharedDatabase() {
+    const database = await App.googleSheets.readDatabase();
+    state.subscribers = database.subscribers.map(normalizeSubscriber);
+    state.claims = database.claims.map(normalizeClaim);
+    state.sharedReady = true;
   }
 
   function getSubscriberById(id) {
@@ -129,18 +157,18 @@ window.CoffeeApp = window.CoffeeApp || {};
     return state.claims.find((c) => c.Claim_ID === id) || null;
   }
 
-  function addSubscriber(data) {
+  async function addSubscriber(data) {
     const rec = normalizeSubscriber(data);
     if (!rec.Subscriber_ID) throw new Error('Subscriber_ID is required.');
     if (state.subscribers.some((s) => s.Subscriber_ID === rec.Subscriber_ID)) {
       throw new Error(`Subscriber_ID "${rec.Subscriber_ID}" already exists.`);
     }
+    await App.googleSheets.appendRow('Subscribers', rec);
     state.subscribers.push(rec);
-    persist();
     return App.formulas.computeSubscriber(rec, state.claims);
   }
 
-  function updateSubscriber(originalId, data) {
+  async function updateSubscriber(originalId, data) {
     const idx = state.subscribers.findIndex((s) => s.Subscriber_ID === originalId);
     if (idx === -1) throw new Error('Subscriber not found.');
     const rec = normalizeSubscriber({ ...state.subscribers[idx], ...data });
@@ -151,63 +179,80 @@ window.CoffeeApp = window.CoffeeApp || {};
     ) {
       throw new Error(`Subscriber_ID "${rec.Subscriber_ID}" already exists.`);
     }
-    state.subscribers[idx] = rec;
-    // Maintain Ref integrity if key changed
+    await App.googleSheets.updateRow('Subscribers', originalId, rec);
     if (rec.Subscriber_ID !== originalId) {
+      const remoteDb = await App.googleSheets.readDatabase();
+      const relatedClaims = remoteDb.claims.filter((c) => c.Subscriber_ID === originalId);
+      await Promise.all(relatedClaims.map((claim) =>
+        App.googleSheets.updateRow('Claims', claim.Claim_ID, {
+          ...claim,
+          Subscriber_ID: rec.Subscriber_ID,
+        })
+      ));
       state.claims = state.claims.map((c) =>
         c.Subscriber_ID === originalId
           ? { ...c, Subscriber_ID: rec.Subscriber_ID }
           : c
       );
     }
-    persist();
+    state.subscribers[idx] = rec;
     return App.formulas.computeSubscriber(rec, state.claims);
   }
 
   /**
    * Delete subscribers (cascade deletes Claims because Claims.Subscriber_ID IsAPartOf = true!)
    */
-  function deleteSubscribers(ids) {
+  async function deleteSubscribers(ids) {
     const idSet = new Set(Array.isArray(ids) ? ids : [ids]);
-    state.subscribers = state.subscribers.filter((s) => !idSet.has(s.Subscriber_ID));
-    state.claims = state.claims.filter((c) => !idSet.has(c.Subscriber_ID));
-    persist();
+    const remoteDb = await App.googleSheets.readDatabase();
+    const claimIds = remoteDb.claims
+      .filter((claim) => idSet.has(claim.Subscriber_ID))
+      .map((claim) => claim.Claim_ID);
+    await App.googleSheets.deleteRows('Claims', claimIds);
+    await App.googleSheets.deleteRows('Subscribers', Array.from(idSet));
+    await reloadSharedDatabase();
   }
 
-  function addClaim(data) {
+  async function addClaim(data) {
     const rec = normalizeClaim(data);
     if (!rec.Claim_ID) throw new Error('Claim_ID is required.');
+    if (!App.formulas.DRINKS.includes(rec.Drink_Choice)) {
+      throw new Error('Drink_Choice is required and must be a valid drink.');
+    }
     if (state.claims.some((c) => c.Claim_ID === rec.Claim_ID)) {
       throw new Error(`Claim_ID "${rec.Claim_ID}" already exists.`);
     }
+    await App.googleSheets.appendRow('Claims', rec);
     state.claims.push(rec);
-    persist();
     return rec;
   }
 
-  function updateClaim(originalId, data) {
+  async function updateClaim(originalId, data) {
     const idx = state.claims.findIndex((c) => c.Claim_ID === originalId);
     if (idx === -1) throw new Error('Claim not found.');
     const rec = normalizeClaim({ ...state.claims[idx], ...data });
     if (!rec.Claim_ID) throw new Error('Claim_ID is required.');
+    if (!App.formulas.DRINKS.includes(rec.Drink_Choice)) {
+      throw new Error('Drink_Choice is required and must be a valid drink.');
+    }
     if (
       rec.Claim_ID !== originalId &&
       state.claims.some((c) => c.Claim_ID === rec.Claim_ID)
     ) {
       throw new Error(`Claim_ID "${rec.Claim_ID}" already exists.`);
     }
+    await App.googleSheets.updateRow('Claims', originalId, rec);
     state.claims[idx] = rec;
-    persist();
     return rec;
   }
 
-  function deleteClaims(ids) {
+  async function deleteClaims(ids) {
     const idSet = new Set(Array.isArray(ids) ? ids : [ids]);
-    state.claims = state.claims.filter((c) => !idSet.has(c.Claim_ID));
-    persist();
+    await App.googleSheets.deleteRows('Claims', Array.from(idSet));
+    await reloadSharedDatabase();
   }
 
-  function loadSampleData() {
+  async function loadSampleData() {
     const today = App.formulas.todayISO();
     const d10 = App.formulas.addDays(today, -10);
     const d45 = App.formulas.addDays(today, -45);
@@ -269,15 +314,15 @@ window.CoffeeApp = window.CoffeeApp || {};
       },
     ].map(normalizeClaim);
 
+    await App.googleSheets.replaceDatabase({ subscribers: subs, claims });
     state.subscribers = subs;
     state.claims = claims;
-    persist();
   }
 
-  function clearAllData() {
+  async function clearAllData() {
+    await App.googleSheets.replaceDatabase({ subscribers: [], claims: [] });
     state.subscribers = [];
     state.claims = [];
-    persist();
   }
 
   function exportAllJSON() {
@@ -303,22 +348,26 @@ window.CoffeeApp = window.CoffeeApp || {};
     );
   }
 
-  function importAllJSON(jsonText) {
+  async function importAllJSON(jsonText) {
     const parsed = JSON.parse(jsonText);
     const subs = parsed.Subscribers || parsed.subscribers || [];
     const claims = parsed.Claims || parsed.claims || [];
     if (!Array.isArray(subs) || !Array.isArray(claims)) {
       throw new Error('JSON must contain Subscribers and Claims arrays.');
     }
-    state.subscribers = subs.map(normalizeSubscriber);
-    state.claims = claims.map(normalizeClaim);
-    persist();
+    const database = {
+      subscribers: subs.map(normalizeSubscriber),
+      claims: claims.map(normalizeClaim),
+    };
+    await App.googleSheets.replaceDatabase(database);
+    state.subscribers = database.subscribers;
+    state.claims = database.claims;
   }
 
-  function refreshComputed() {
+  async function refreshComputed() {
+    await reloadSharedDatabase();
     state.subscribers = state.subscribers.map(normalizeSubscriber);
     state.claims = state.claims.map(normalizeClaim);
-    persist();
   }
 
   function updateSettings(patch) {
@@ -334,6 +383,23 @@ window.CoffeeApp = window.CoffeeApp || {};
     getSubscriberLabel,
     getClaims,
     getClaimById,
+    loadSharedDatabase,
+    reloadSharedDatabase,
+    importLegacyDatabase,
+    getLegacyDataCounts: () => ({
+      subscribers: state.legacyDatabase.subscribers.length,
+      claims: state.legacyDatabase.claims.length,
+    }),
+    clearLegacyDatabase: () => {
+      state.legacyDatabase = { subscribers: [], claims: [] };
+      saveJSON(STORAGE_KEY, { subscribers: [], claims: [] });
+    },
+    isSharedReady: () => state.sharedReady,
+    resetSharedState: () => {
+      state.subscribers = [];
+      state.claims = [];
+      state.sharedReady = false;
+    },
     addSubscriber,
     updateSubscriber,
     deleteSubscribers,
