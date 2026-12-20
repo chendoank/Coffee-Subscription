@@ -1,55 +1,57 @@
 /* ============================================================
    GRAY LAB — Coffee Subscription
-   Modern, Minimal Dark UI (Obsidian + Ivory + Subtle Crema)
+   Pure Monochrome Terminal UI (Black & White + JetBrains Mono)
    ============================================================ */
 :root {
-  --bg-canvas: #0c0c0d;
-  --bg-sidebar: #101012;
-  --bg-surface: #141417;
-  --bg-surface-elevated: #1a1a1e;
-  --bg-hover: #1e1e23;
-  --bg-active: #24242a;
-  --bg-input: #111114;
+  --bg-canvas: #000000;
+  --bg-sidebar: #050505;
+  --bg-surface: #0a0a0a;
+  --bg-surface-elevated: #121212;
+  --bg-hover: #181818;
+  --bg-active: #202020;
+  --bg-input: #050505;
 
-  --border-hairline: rgba(255, 255, 255, 0.07);
-  --border-default: rgba(255, 255, 255, 0.11);
-  --border-strong: rgba(255, 255, 255, 0.22);
+  --border-hairline: rgba(255, 255, 255, 0.11);
+  --border-default: rgba(255, 255, 255, 0.2);
+  --border-strong: rgba(255, 255, 255, 0.45);
 
-  --text-primary: #f5f5f2;
-  --text-secondary: #a1a1aa;
-  --text-muted: #6f6f78;
-  --text-inverse: #0c0c0d;
+  --text-primary: #ffffff;
+  --text-secondary: #a8a8a8;
+  --text-muted: #707070;
+  --text-inverse: #000000;
 
-  --accent: #f4f3ef;
-  --accent-hover: #e5e3dc;
-  --crema: #d6a976;
-  --crema-soft: rgba(214, 169, 118, 0.14);
-  --crema-border: rgba(214, 169, 118, 0.32);
+  --accent: #ffffff;
+  --accent-hover: #e5e5e5;
+  --crema: #ffffff;
+  --crema-soft: rgba(255, 255, 255, 0.1);
+  --crema-border: rgba(255, 255, 255, 0.45);
 
-  --green: #4ade80;
-  --green-soft: rgba(74, 222, 128, 0.12);
-  --green-border: rgba(74, 222, 128, 0.26);
+  --green: #ffffff;
+  --green-soft: #ffffff;
+  --green-border: #ffffff;
 
-  --red: #f87171;
-  --red-soft: rgba(248, 113, 113, 0.11);
-  --red-border: rgba(248, 113, 113, 0.26);
+  --red: #8e8e8e;
+  --red-soft: rgba(255, 255, 255, 0.03);
+  --red-border: rgba(255, 255, 255, 0.22);
 
-  --blue: #60a5fa;
-  --blue-soft: rgba(96, 165, 250, 0.12);
-  --blue-border: rgba(96, 165, 250, 0.26);
+  --blue: #d4d4d4;
+  --blue-soft: rgba(255, 255, 255, 0.12);
+  --blue-border: rgba(255, 255, 255, 0.35);
 
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
   --radius-pill: 999px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
   --sidebar-width: 256px;
   --mobile-nav-height: 68px;
   --font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --shadow-lg: 0 20px 60px rgba(0, 0, 0, 0.65);
-  --shadow-nav: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.85);
+  --shadow-nav: 0 12px 32px rgba(0, 0, 0, 0.85);
 }
 
 *,
@@ -1712,5 +1714,354 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
   .toolbar-right {
     width: 100%;
     justify-content: space-between;
+  }
+}
+
+/* ============================================================
+   PURE MONOCHROME OVERRIDES & SMOOTH SLIDE MOTION
+   ============================================================ */
+.app-shell {
+  background: #000000;
+}
+
+.mobile-topbar {
+  background: rgba(0, 0, 0, 0.9);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.mobile-nav {
+  background: rgba(8, 8, 8, 0.92);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+}
+
+.mob-tab {
+  border-radius: var(--radius-sm);
+  transition: background 0.18s var(--ease-out), color 0.18s var(--ease-out), transform 0.15s var(--ease-out);
+}
+
+.mob-tab.active {
+  background: #ffffff;
+  color: #000000;
+}
+
+.mob-tab.active svg {
+  color: #000000;
+}
+
+.mob-tab:active {
+  transform: scale(0.94);
+}
+
+/* Monochrome identity elements */
+.brand-logo-wrap {
+  background: #000000;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: var(--radius-sm);
+}
+
+.avatar {
+  background: #141414;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+.avatar.lg {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #000000;
+  border-radius: var(--radius-md);
+}
+
+.drink-tile {
+  background: #0e0e0e;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  border-radius: var(--radius-sm);
+}
+
+/* Crisp inverted monochrome status pills */
+.pill {
+  border-radius: var(--radius-sm);
+  letter-spacing: 0.02em;
+}
+
+.pill-active {
+  background: #ffffff;
+  color: #000000;
+  border-color: #ffffff;
+  font-weight: 600;
+}
+
+.pill-expired {
+  background: transparent;
+  color: #8a8a8a;
+  border: 1px dashed rgba(255, 255, 255, 0.28);
+}
+
+.pill-claimed {
+  background: #1f1f1f;
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.pill-plan {
+  background: #0f0f0f;
+  color: #b5b5b5;
+  border-color: var(--border-hairline);
+}
+
+.stat-dot.green { background: #ffffff; }
+.stat-dot.crema { background: transparent; border: 1.5px solid #ffffff; }
+.stat-dot.blue { background: #7a7a7a; }
+
+.progress-fill {
+  background: #ffffff;
+}
+
+.progress-fill.expired {
+  background: #404040;
+}
+
+/* Monochrome inverted active sidebar link & choice cards */
+.side-link {
+  transition: background 0.18s var(--ease-out), color 0.18s var(--ease-out), transform 0.18s var(--ease-out), border-color 0.18s var(--ease-out);
+  border: 1px solid transparent;
+}
+
+.side-link:hover {
+  transform: translateX(2px);
+  border-color: var(--border-hairline);
+}
+
+.side-link.active {
+  background: #ffffff;
+  color: #000000;
+  border-color: #ffffff;
+  box-shadow: none;
+}
+
+.side-link.active svg {
+  color: #000000;
+}
+
+.side-link.active .side-count {
+  background: #000000;
+  color: #ffffff;
+}
+
+.choice-card {
+  transition: background 0.18s var(--ease-out), border-color 0.18s var(--ease-out), color 0.18s var(--ease-out), transform 0.14s var(--ease-out);
+}
+
+.choice-card:active {
+  transform: scale(0.97);
+}
+
+.choice-card.active {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #000000;
+}
+
+.choice-card.active .choice-card-sub {
+  color: #3a3a3a;
+}
+
+/* Crisp monochrome button transitions */
+.btn,
+.btn-icon,
+.sidebar-cta,
+.seg-btn {
+  transition: background 0.18s var(--ease-out), border-color 0.18s var(--ease-out), color 0.18s var(--ease-out), transform 0.14s var(--ease-out);
+}
+
+.btn:active,
+.btn-icon:active,
+.sidebar-cta:active,
+.seg-btn:active {
+  transform: scale(0.96);
+}
+
+.btn-crema {
+  background: #ffffff;
+  color: #000000;
+  border-color: #ffffff;
+  font-weight: 600;
+}
+
+.btn-crema:hover {
+  background: #e2e2e2;
+  border-color: #e2e2e2;
+}
+
+.btn-danger {
+  color: #ffffff;
+  background: #0e0e0e;
+  border: 1px dashed rgba(255, 255, 255, 0.45);
+}
+
+.btn-danger:hover {
+  background: #ffffff;
+  color: #000000;
+  border-style: solid;
+  border-color: #ffffff;
+}
+
+.seg-btn.active {
+  background: #ffffff;
+  color: #000000;
+  box-shadow: none;
+}
+
+.list-card {
+  transition: background 0.18s var(--ease-out), border-color 0.18s var(--ease-out), transform 0.18s var(--ease-out);
+}
+
+.list-card:hover {
+  transform: translateX(3px);
+  border-color: rgba(255, 255, 255, 0.38);
+}
+
+.list-card.selected {
+  border-color: #ffffff;
+  background: #141414;
+}
+
+.stat-card {
+  transition: background 0.18s var(--ease-out), border-color 0.18s var(--ease-out), transform 0.18s var(--ease-out);
+}
+
+.stat-card.clickable:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.38);
+}
+
+.form-input:focus,
+.form-select:focus {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.2);
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.modal-card {
+  background: #0a0a0a;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: var(--radius-md);
+  animation: modalPopIn 0.22s var(--ease-out) both;
+}
+
+.modal-backdrop {
+  background: rgba(0, 0, 0, 0.78);
+  animation: fadeIn 0.18s ease both;
+}
+
+.toast {
+  background: #ffffff;
+  color: #000000;
+  border-radius: var(--radius-sm);
+  border: 1px solid #ffffff;
+}
+
+/* Smooth directional page & card slide-in animations */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes viewSlideTab {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes viewSlideForward {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes viewSlideBack {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes cardSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.main-scroll.anim-tab .content-wrap {
+  animation: viewSlideTab 0.28s var(--ease-out) both;
+}
+
+.main-scroll.anim-forward .content-wrap {
+  animation: viewSlideForward 0.28s var(--ease-out) both;
+}
+
+.main-scroll.anim-back .content-wrap {
+  animation: viewSlideBack 0.28s var(--ease-out) both;
+}
+
+.main-scroll.anim-tab .list-card,
+.main-scroll.anim-forward .list-card,
+.main-scroll.anim-back .list-card,
+.main-scroll.anim-tab .stat-card {
+  animation: cardSlideIn 0.3s var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 32ms);
+}
+
+/* Sign-in card pure monochrome entrance */
+.auth-wrap .form-card {
+  animation: viewSlideTab 0.35s var(--ease-out) both;
+}
+
+/* Respect accessibility preference */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
