@@ -4,7 +4,12 @@ window.CoffeeApp = window.CoffeeApp || {};
   const CLIENT_ID =
     '1028190537421-fv6cgogtup9f4u9l81j426oi1808i4vu.apps.googleusercontent.com';
   const SPREADSHEET_ID = '13vGZaZip0lINeC1bi4D2wZiJOReiV8fzMCtgpUWxR3Q';
-  const SCOPE = 'https://www.googleapis.com/auth/spreadsheets openid email';
+  const SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+  const SCOPE = [
+    SHEETS_SCOPE,
+    'https://www.googleapis.com/auth/userinfo.profile',
+    'https://www.googleapis.com/auth/userinfo.email',
+  ].join(' ');
   const SHEETS_API = 'https://sheets.googleapis.com/v4/spreadsheets';
   const SUBSCRIBER_HEADERS = [
     'Subscriber_ID',
@@ -35,6 +40,7 @@ window.CoffeeApp = window.CoffeeApp || {};
     return window.google.accounts.oauth2.initTokenClient({
       client_id: CLIENT_ID,
       scope: SCOPE,
+      include_granted_scopes: true,
       callback,
     });
   }
@@ -48,6 +54,15 @@ window.CoffeeApp = window.CoffeeApp || {};
         const client = getAuthClient(async (response) => {
           if (response.error || !response.access_token) {
             reject(new Error(response.error_description || response.error || 'Google sign-in failed.'));
+            return;
+          }
+          const grantedScopes = String(response.scope || '').split(/\s+/).filter(Boolean);
+          if (!grantedScopes.includes(SHEETS_SCOPE)) {
+            reject(
+              new Error(
+                `Google did not grant the Sheets permission. Granted scopes: ${grantedScopes.join(', ') || 'none reported'}. Check that this OAuth client belongs to the project where the Sheets scope was added, then sign in again.`
+              )
+            );
             return;
           }
           token = response.access_token;
@@ -92,7 +107,10 @@ window.CoffeeApp = window.CoffeeApp || {};
     const result = response.status === 204 ? null : await response.json();
     if (!response.ok) {
       const message = result && result.error && result.error.message;
-      throw new Error(message || `Google API request failed (${response.status}).`);
+      const endpoint = new URL(url).pathname;
+      throw new Error(
+        `${message || `Google API request failed (${response.status}).`} (${endpoint})`
+      );
     }
     return result;
   }
