@@ -20,6 +20,8 @@ window.CoffeeApp = window.CoffeeApp || {};
     modal: null,
     formDraft: null,
     formError: '',
+    authError: '',
+    connecting: false,
     logoSrc: 'assets/logo.png',
   };
 
@@ -291,10 +293,11 @@ window.CoffeeApp = window.CoffeeApp || {};
           <div class="sidebar-user">
             <div class="avatar">${escapeHtml(initial)}</div>
             <div class="user-meta">
-              <div class="user-name">${escapeHtml(settings.userName || 'User')}</div>
-              <div class="user-email">${escapeHtml(settings.userEmail || '')}</div>
+              <div class="user-name">${escapeHtml(App.googleSheets.getUser().name || settings.userName || 'User')}</div>
+              <div class="user-email">${escapeHtml(App.googleSheets.getUser().email || settings.userEmail || '')}</div>
             </div>
           </div>
+          <button class="btn btn-ghost btn-sm" data-action="google-sign-out" style="width:100%;margin-top:10px">Sign out</button>
         </div>
       </aside>
     `;
@@ -1191,7 +1194,7 @@ window.CoffeeApp = window.CoffeeApp || {};
         <div class="page-header">
           <div>
             <h1 class="page-title">Settings</h1>
-            <div class="page-subtitle">Manage backups, demo data, and profile info.</div>
+            <div class="page-subtitle">Manage shared records, backups, and profile info.</div>
           </div>
         </div>
 
@@ -1199,7 +1202,7 @@ window.CoffeeApp = window.CoffeeApp || {};
           <div class="settings-card">
             <div class="settings-title">Data &amp; Export</div>
             <div class="settings-desc">
-              Storing <strong>${subsCount}</strong> subscriber${subsCount === 1 ? '' : 's'} and <strong>${claimsCount}</strong> claim${claimsCount === 1 ? '' : 's'} locally using your <code>COFFEE SUBSCRIPTION DB</code> schema.
+              Storing <strong>${subsCount}</strong> subscriber${subsCount === 1 ? '' : 's'} and <strong>${claimsCount}</strong> claim${claimsCount === 1 ? '' : 's'} in the shared private Google Sheet.
             </div>
             <div class="btn-row">
               <button class="btn" data-action="export-subs-csv">${icons.download}<span>Subscribers CSV</span></button>
@@ -1213,7 +1216,7 @@ window.CoffeeApp = window.CoffeeApp || {};
           <div class="settings-card">
             <div class="settings-title">Sample Data &amp; Reset</div>
             <div class="settings-desc">
-              Load example subscribers and claims to try out filters and claiming drinks, or wipe local records clean.
+              Replace the shared sheet with example data, or remove all shared subscriber and claim records.
             </div>
             <div class="btn-row">
               <button class="btn" data-action="load-sample">Load Sample Data</button>
@@ -1273,6 +1276,16 @@ window.CoffeeApp = window.CoffeeApp || {};
     document.getElementById('modal-root').innerHTML = renderModal();
   }
 
+  function openErrorModal(title, error) {
+    openModal({
+      title,
+      bodyHtml: escapeHtml(error && error.message ? error.message : 'The operation failed. Please try again.'),
+      cancelLabel: null,
+      confirmLabel: 'Close',
+      onConfirm: closeModal,
+    });
+  }
+
   function closeModal() {
     nav.modal = null;
     document.getElementById('modal-root').innerHTML = '';
@@ -1282,6 +1295,32 @@ window.CoffeeApp = window.CoffeeApp || {};
      Main Render
      ------------------------------------------------------------ */
   function render() {
+    if (!App.googleSheets.isAuthorized() || !store.isSharedReady()) {
+      document.getElementById('app').innerHTML = `
+        <main class="content-wrap narrow" style="margin:12vh auto 0">
+          <div class="form-card" style="padding:32px">
+            <div class="sidebar-brand" style="margin-bottom:24px">
+              <div class="brand-logo-wrap">${renderLogo()}</div>
+              <div class="brand-text">
+                <span class="brand-name">Gray Lab</span>
+                <span class="brand-sub">Coffee Subscription</span>
+              </div>
+            </div>
+            <h1 class="page-title">Shared subscription database</h1>
+            <p class="page-subtitle" style="margin:12px 0 24px">
+              Sign in with a Google account that has access to the private subscriber and claims sheet.
+            </p>
+            ${nav.authError ? `<div class="form-error">${escapeHtml(nav.authError)}</div>` : ''}
+            <button class="btn btn-primary" data-action="google-sign-in" ${nav.connecting ? 'disabled' : ''}>
+              ${nav.connecting ? 'Connecting…' : 'Sign in with Google'}
+            </button>
+          </div>
+        </main>
+      `;
+      document.getElementById('modal-root').innerHTML = '';
+      return;
+    }
+
     let viewHtml = '';
     if (nav.view === 'Subscribers') viewHtml = renderSubscribersView();
     else if (nav.view === 'Claims') viewHtml = renderClaimsView(false);
@@ -1317,7 +1356,7 @@ window.CoffeeApp = window.CoffeeApp || {};
   /* ------------------------------------------------------------
      Save Handlers
      ------------------------------------------------------------ */
-  function saveCurrentForm() {
+  async function saveCurrentForm() {
     if (!nav.formDraft) return;
     if (nav.view === 'New Subscription' || nav.view === 'Subscribers_Form') {
       const d = nav.formDraft;
@@ -1328,11 +1367,11 @@ window.CoffeeApp = window.CoffeeApp || {};
       }
       try {
         if (d.mode === 'edit') {
-          store.updateSubscriber(d.originalId, d);
+          await store.updateSubscriber(d.originalId, d);
           showToast('Subscriber updated');
           goBack();
         } else {
-          store.addSubscriber(d);
+          await store.addSubscriber(d);
           showToast('Subscription created');
           if (nav.history.length > 0) goBack();
           else switchTab('Subscribers');
@@ -1355,11 +1394,11 @@ window.CoffeeApp = window.CoffeeApp || {};
       }
       try {
         if (d.mode === 'edit') {
-          store.updateClaim(d.originalId, d);
+          await store.updateClaim(d.originalId, d);
           showToast('Claim updated');
           goBack();
         } else {
-          store.addClaim(d);
+          await store.addClaim(d);
           showToast('Drink claimed');
           goBack();
         }
@@ -1373,7 +1412,7 @@ window.CoffeeApp = window.CoffeeApp || {};
   /* ------------------------------------------------------------
      Event Delegation
      ------------------------------------------------------------ */
-  function handleClick(e) {
+  async function handleClick(e) {
     const el = e.target.closest('[data-action]');
     if (!el) return;
     if (el.dataset.stop === 'true') e.stopPropagation();
@@ -1381,6 +1420,49 @@ window.CoffeeApp = window.CoffeeApp || {};
     const action = el.dataset.action;
 
     switch (action) {
+      case 'google-sign-in':
+        nav.connecting = true;
+        nav.authError = '';
+        render();
+        try {
+          const user = await App.googleSheets.authorize();
+          const counts = store.loadSharedDatabase(await App.googleSheets.readDatabase());
+          store.updateSettings({ userName: user.name, userEmail: user.email });
+          nav.connecting = false;
+          render();
+          if (counts.sharedSubscribers === 0 && counts.sharedClaims === 0 &&
+              (counts.legacySubscribers > 0 || counts.legacyClaims > 0)) {
+            openModal({
+              title: 'Import this browser’s existing data?',
+              bodyHtml: `The shared sheet is empty. This browser has <strong>${counts.legacySubscribers}</strong> subscriber${counts.legacySubscribers === 1 ? '' : 's'} and <strong>${counts.legacyClaims}</strong> claim${counts.legacyClaims === 1 ? '' : 's'} saved locally. Import them into the shared sheet?`,
+              cancelLabel: 'Not now',
+              confirmLabel: 'Import Data',
+              onConfirm: async () => {
+                try {
+                  await store.importLegacyDatabase();
+                  closeModal();
+                  showToast('Existing data imported to the shared sheet');
+                  render();
+                } catch (error) {
+                  closeModal();
+                  openErrorModal('Import Failed', error);
+                }
+              },
+            });
+          }
+        } catch (error) {
+          nav.connecting = false;
+          nav.authError = error.message || 'Could not connect to Google Sheets.';
+          render();
+        }
+        break;
+      case 'google-sign-out':
+        App.googleSheets.signOut();
+        store.resetSharedState();
+        nav.history = [];
+        nav.authError = '';
+        render();
+        break;
       case 'nav-tab':
         switchTab(el.dataset.tab);
         break;
@@ -1425,11 +1507,13 @@ window.CoffeeApp = window.CoffeeApp || {};
       case 'sync': {
         const btn = document.getElementById('btn-sync');
         if (btn) btn.classList.add('spinning');
-        store.refreshComputed();
-        setTimeout(() => {
+        try {
+          await store.refreshComputed();
           render();
           showToast('Synced');
-        }, 320);
+        } catch (error) {
+          openErrorModal('Sync Failed', error);
+        }
         break;
       }
       case 'toggle-group': {
@@ -1504,7 +1588,7 @@ window.CoffeeApp = window.CoffeeApp || {};
           bodyHtml: `Record a drink claim today for <strong>${escapeHtml(sub.Name || sub.Subscriber_ID)}</strong>?`,
           cancelLabel: 'No',
           confirmLabel: 'Yes',
-          onConfirm: () => {
+          onConfirm: async () => {
             closeModal();
             navigate('Claims_Form', {
               mode: 'add',
@@ -1527,11 +1611,16 @@ window.CoffeeApp = window.CoffeeApp || {};
           cancelLabel: 'Cancel',
           confirmLabel: 'Delete',
           danger: true,
-          onConfirm: () => {
-            store.deleteSubscribers([sub.Subscriber_ID]);
-            closeModal();
-            showToast('Subscriber deleted');
-            switchTab('Subscribers');
+          onConfirm: async () => {
+            try {
+              await store.deleteSubscribers([sub.Subscriber_ID]);
+              closeModal();
+              showToast('Subscriber deleted');
+              switchTab('Subscribers');
+            } catch (error) {
+              closeModal();
+              openErrorModal('Delete Failed', error);
+            }
           },
         });
         break;
@@ -1545,11 +1634,16 @@ window.CoffeeApp = window.CoffeeApp || {};
           cancelLabel: 'Cancel',
           confirmLabel: 'Delete',
           danger: true,
-          onConfirm: () => {
-            store.deleteClaims([claim.Claim_ID]);
-            closeModal();
-            showToast('Claim deleted');
-            goBack();
+          onConfirm: async () => {
+            try {
+              await store.deleteClaims([claim.Claim_ID]);
+              closeModal();
+              showToast('Claim deleted');
+              goBack();
+            } catch (error) {
+              closeModal();
+              openErrorModal('Delete Failed', error);
+            }
           },
         });
         break;
@@ -1566,36 +1660,61 @@ window.CoffeeApp = window.CoffeeApp || {};
           cancelLabel: 'Cancel',
           confirmLabel: 'Delete',
           danger: true,
-          onConfirm: () => {
-            if (isSubs) store.deleteSubscribers(ids);
-            else store.deleteClaims(ids);
-            nav.selectedIds.clear();
-            nav.multiSelect = false;
-            closeModal();
-            showToast(`Deleted ${ids.length} item${ids.length === 1 ? '' : 's'}`);
-            render();
+          onConfirm: async () => {
+            try {
+              if (isSubs) await store.deleteSubscribers(ids);
+              else await store.deleteClaims(ids);
+              nav.selectedIds.clear();
+              nav.multiSelect = false;
+              closeModal();
+              showToast(`Deleted ${ids.length} item${ids.length === 1 ? '' : 's'}`);
+              render();
+            } catch (error) {
+              closeModal();
+              openErrorModal('Delete Failed', error);
+            }
           },
         });
         break;
       }
       case 'load-sample':
-        store.loadSampleData();
-        showToast('Sample data loaded');
-        if (nav.view === 'Settings') render();
-        else switchTab('Subscribers');
+        openModal({
+          title: 'Replace shared data with sample data?',
+          bodyHtml: 'This will replace the shared sheet’s current subscribers and claims with examples.',
+          cancelLabel: 'Cancel',
+          confirmLabel: 'Replace Data',
+          danger: true,
+          onConfirm: async () => {
+            try {
+              await store.loadSampleData();
+              closeModal();
+              showToast('Sample data loaded');
+              if (nav.view === 'Settings') render();
+              else switchTab('Subscribers');
+            } catch (error) {
+              closeModal();
+              openErrorModal('Could Not Load Sample Data', error);
+            }
+          },
+        });
         break;
       case 'clear-all-data':
         openModal({
           title: 'Clear all data?',
-          bodyHtml: 'This removes all subscribers and claims from local browser storage.',
+          bodyHtml: 'This removes all subscribers and claims from the shared Google Sheet for every authorized user.',
           cancelLabel: 'Cancel',
           confirmLabel: 'Clear All',
           danger: true,
-          onConfirm: () => {
-            store.clearAllData();
-            closeModal();
-            showToast('All data cleared');
-            render();
+          onConfirm: async () => {
+            try {
+              await store.clearAllData();
+              closeModal();
+              showToast('All data cleared');
+              render();
+            } catch (error) {
+              closeModal();
+              openErrorModal('Could Not Clear Data', error);
+            }
           },
         });
         break;
@@ -1662,7 +1781,7 @@ window.CoffeeApp = window.CoffeeApp || {};
         break;
       case 'modal-confirm':
         if (nav.modal && typeof nav.modal.onConfirm === 'function') {
-          nav.modal.onConfirm();
+          await nav.modal.onConfirm();
         } else {
           closeModal();
         }
@@ -1720,17 +1839,33 @@ window.CoffeeApp = window.CoffeeApp || {};
       const reader = new FileReader();
       reader.onload = () => {
         try {
-          store.importAllJSON(String(reader.result));
-          showToast('Backup restored');
-          render();
-        } catch (err) {
+          const backupText = String(reader.result);
+          const backup = JSON.parse(backupText);
+          const subscribers = backup.Subscribers || backup.subscribers || [];
+          const claims = backup.Claims || backup.claims || [];
+          if (!Array.isArray(subscribers) || !Array.isArray(claims)) {
+            throw new Error('JSON must contain Subscribers and Claims arrays.');
+          }
           openModal({
-            title: 'Import Failed',
-            bodyHtml: escapeHtml(err.message || 'Invalid JSON file.'),
-            cancelLabel: null,
-            confirmLabel: 'Close',
-            onConfirm: closeModal,
+            title: 'Replace shared data with this backup?',
+            bodyHtml: `This will replace the shared sheet’s current records with <strong>${subscribers.length}</strong> subscriber${subscribers.length === 1 ? '' : 's'} and <strong>${claims.length}</strong> claim${claims.length === 1 ? '' : 's'}.`,
+            cancelLabel: 'Cancel',
+            confirmLabel: 'Replace Data',
+            danger: true,
+            onConfirm: async () => {
+              try {
+                await store.importAllJSON(backupText);
+                closeModal();
+                showToast('Backup restored');
+                render();
+              } catch (error) {
+                closeModal();
+                openErrorModal('Import Failed', error);
+              }
+            },
           });
+        } catch (err) {
+          openErrorModal('Import Failed', err);
         }
       };
       reader.readAsText(t.files[0]);
@@ -1756,7 +1891,9 @@ window.CoffeeApp = window.CoffeeApp || {};
   }
 
   function init() {
-    document.addEventListener('click', handleClick);
+    document.addEventListener('click', (event) => {
+      handleClick(event).catch((error) => openErrorModal('Operation Failed', error));
+    });
     document.addEventListener('input', handleInput);
     document.addEventListener('change', handleChange);
     document.addEventListener('keydown', handleKeyDown);
