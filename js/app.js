@@ -26,6 +26,7 @@ window.CoffeeApp = window.CoffeeApp || {};
     modalBusy: false,
     lastSyncedAt: 0,
     autoSyncing: false,
+    transitionDir: 'tab', // 'tab' | 'forward' | 'back' | null
     logoSrc: 'assets/logo.png',
   };
 
@@ -79,12 +80,13 @@ window.CoffeeApp = window.CoffeeApp || {};
   }
 
   function navigate(view, params = {}, options = {}) {
-    const { pushHistory = true, resetModes = true } = options;
+    const { pushHistory = true, resetModes = true, direction = 'forward' } = options;
     if (pushHistory) {
       nav.history.push({ view: nav.view, params: nav.params });
     }
     nav.view = view;
     nav.params = params;
+    nav.transitionDir = direction;
     if (resetModes) {
       nav.multiSelect = false;
       nav.selectedIds.clear();
@@ -110,13 +112,18 @@ window.CoffeeApp = window.CoffeeApp || {};
     navigate(tabView, tabView === 'New Subscription' ? { mode: 'add' } : {}, {
       pushHistory: false,
       resetModes: true,
+      direction: 'tab',
     });
   }
 
   function goBack() {
     const prev = nav.history.pop();
     if (prev) {
-      navigate(prev.view, prev.params, { pushHistory: false, resetModes: true });
+      navigate(prev.view, prev.params, {
+        pushHistory: false,
+        resetModes: true,
+        direction: 'back',
+      });
     } else {
       switchTab('Subscribers');
     }
@@ -400,15 +407,15 @@ window.CoffeeApp = window.CoffeeApp || {};
 
     const statsHtml = `
       <div class="stats-grid">
-        <button class="stat-card clickable" data-action="set-status-filter" data-filter="all">
+        <button class="stat-card clickable" style="--i:0" data-action="set-status-filter" data-filter="all">
           <div class="stat-label"><span>Active</span><span class="stat-dot green"></span></div>
           <div class="stat-value">${activeCount}</div>
         </button>
-        <button class="stat-card clickable" data-action="set-status-filter" data-filter="ready">
+        <button class="stat-card clickable" style="--i:1" data-action="set-status-filter" data-filter="ready">
           <div class="stat-label"><span>Ready to Claim</span><span class="stat-dot crema"></span></div>
           <div class="stat-value">${readyCount}</div>
         </button>
-        <button class="stat-card clickable" data-action="set-status-filter" data-filter="claimed">
+        <button class="stat-card clickable" style="--i:2" data-action="set-status-filter" data-filter="claimed">
           <div class="stat-label"><span>Claimed Today</span><span class="stat-dot blue"></span></div>
           <div class="stat-value">${claimedTodayCount}</div>
         </button>
@@ -593,12 +600,13 @@ window.CoffeeApp = window.CoffeeApp || {};
                     : `
                   <div class="card-list">
                     ${rows
-                      .map((s) => {
+                      .map((s, idx) => {
                         const selected = nav.selectedIds.has(s.Subscriber_ID);
                         const canClaim = formulas.canClaimDrink(s);
                         const pct = getProgressPct(s);
+                        const animIdx = Math.min(idx, 8);
                         return `
-                        <div class="list-card ${selected ? 'selected' : ''}" data-action="open-subscriber" data-id="${escapeHtml(s.Subscriber_ID)}">
+                        <div class="list-card ${selected ? 'selected' : ''}" style="--i:${animIdx}" data-action="open-subscriber" data-id="${escapeHtml(s.Subscriber_ID)}">
                           <div class="list-card-left">
                             ${
                               nav.multiSelect
@@ -743,11 +751,12 @@ window.CoffeeApp = window.CoffeeApp || {};
         : `
         <div class="card-list">
           ${sorted
-            .map((c) => {
+            .map((c, idx) => {
               const subName = store.getSubscriberLabel(c.Subscriber_ID);
               const selected = nav.selectedIds.has(c.Claim_ID);
+              const animIdx = Math.min(idx, 8);
               return `
-              <div class="list-card ${selected ? 'selected' : ''}" data-action="open-claim" data-id="${escapeHtml(c.Claim_ID)}">
+              <div class="list-card ${selected ? 'selected' : ''}" style="--i:${animIdx}" data-action="open-claim" data-id="${escapeHtml(c.Claim_ID)}">
                 <div class="list-card-left">
                   ${
                     nav.multiSelect
@@ -1323,7 +1332,7 @@ window.CoffeeApp = window.CoffeeApp || {};
   function render() {
     if (!App.googleSheets.isAuthorized() || !store.isSharedReady()) {
       document.getElementById('app').innerHTML = `
-        <main class="content-wrap narrow" style="margin:12vh auto 0">
+        <main class="content-wrap narrow auth-wrap" style="margin:12vh auto 0">
           <div class="form-card" style="padding:32px">
             <div class="sidebar-brand" style="margin-bottom:24px">
               <div class="brand-logo-wrap">${renderLogo()}</div>
@@ -1358,11 +1367,14 @@ window.CoffeeApp = window.CoffeeApp || {};
     else if (nav.view === 'Claims_Form') viewHtml = renderClaimForm();
     else if (nav.view === 'Settings') viewHtml = renderSettingsView();
 
+    const animClass = nav.transitionDir ? `anim-${nav.transitionDir}` : '';
+    nav.transitionDir = null;
+
     document.getElementById('app').innerHTML = `
       ${renderSidebar()}
       <div class="workspace">
         ${renderMobileTopbar()}
-        <main class="main-scroll">
+        <main class="main-scroll ${animClass}">
           ${viewHtml}
         </main>
         ${renderMobileNav()}
@@ -1472,6 +1484,7 @@ window.CoffeeApp = window.CoffeeApp || {};
           const user = await App.googleSheets.authorize();
           const counts = store.loadSharedDatabase(await App.googleSheets.readDatabase());
           nav.lastSyncedAt = Date.now();
+          nav.transitionDir = 'tab';
           store.updateSettings({ userName: user.name, userEmail: user.email });
           nav.connecting = false;
           render();
