@@ -29,9 +29,39 @@ window.CoffeeApp = window.CoffeeApp || {};
   ];
 
   let token = '';
+  let tokenExpiresAt = 0;
   let user = null;
   let authorizationPending = null;
   let sheets = {};
+  let onAuthExpired = null;
+
+  function createAuthExpiredError(message) {
+    const err = new Error(message || 'Your Google session expired. Please sign in again.');
+    err.code = 'AUTH_EXPIRED';
+    return err;
+  }
+
+  function hasValidToken() {
+    return Boolean(token) && Date.now() < tokenExpiresAt;
+  }
+
+  function clearSession() {
+    token = '';
+    tokenExpiresAt = 0;
+    user = null;
+    sheets = {};
+  }
+
+  function handleAuthExpired(message) {
+    clearSession();
+    if (typeof onAuthExpired === 'function') {
+      onAuthExpired(message || 'Your Google session expired. Please sign in again.');
+    }
+  }
+
+  function setAuthExpiredHandler(handler) {
+    onAuthExpired = typeof handler === 'function' ? handler : null;
+  }
 
   function getAuthClient(callback) {
     if (!window.google || !window.google.accounts || !window.google.accounts.oauth2) {
@@ -45,9 +75,12 @@ window.CoffeeApp = window.CoffeeApp || {};
     });
   }
 
-  function authorize() {
-    if (token) return Promise.resolve(user);
+  function authorize(options = {}) {
+    if (hasValidToken()) return Promise.resolve(user);
+    if (token && !hasValidToken()) clearSession();
     if (authorizationPending) return authorizationPending;
+
+    const promptMode = options.prompt !== undefined ? options.prompt : 'consent';
 
     authorizationPending = new Promise((resolve, reject) => {
       try {
@@ -66,6 +99,9 @@ window.CoffeeApp = window.CoffeeApp || {};
             return;
           }
           token = response.access_token;
+          const expiresInSec = Number(response.expires_in) || 3600;
+          // Refresh/expire 60 seconds early so requests don't fail right at the edge
+          tokenExpiresAt = Date.now() + Math.max(60, expiresInSec - 60) * 1000;
           try {
             const profile = await request('https://www.googleapis.com/oauth2/v3/userinfo');
             user = { name: profile.name || profile.email || 'Google user', email: profile.email || '' };
@@ -76,7 +112,7 @@ window.CoffeeApp = window.CoffeeApp || {};
             reject(error);
           }
         });
-        client.requestAccessToken({ prompt: 'consent' });
+        client.requestAccessToken({ prompt: promptMode });
       } catch (error) {
         reject(error);
       }
@@ -91,12 +127,15 @@ window.CoffeeApp = window.CoffeeApp || {};
     if (token && window.google && window.google.accounts) {
       window.google.accounts.oauth2.revoke(token, () => {});
     }
-    token = '';
-    user = null;
-    sheets = {};
+    clearSession();
   }
 
   async function request(url, options = {}) {
+    if (!hasValidToken()) {
+      const msg = 'Your Google session expired. Please sign in again.';
+      handleAuthExpired(msg);
+      throw createAuthExpiredError(msg);
+    }
     const response = await fetch(url, {
       ...options,
       headers: {
@@ -104,6 +143,11 @@ window.CoffeeApp = window.CoffeeApp || {};
         ...(options.headers || {}),
       },
     });
+    if (response.status === 401) {
+      const msg = 'Your Google session expired. Please sign in again.';
+      handleAuthExpired(msg);
+      throw createAuthExpiredError(msg);
+    }
     const result = response.status === 204 ? null : await response.json();
     if (!response.ok) {
       const message = result && result.error && result.error.message;
@@ -261,8 +305,10 @@ window.CoffeeApp = window.CoffeeApp || {};
   App.googleSheets = {
     authorize,
     signOut,
-    isAuthorized: () => Boolean(token),
+    setAuthExpiredHandler,
+    isAuthorized: hasValidToken,
     getUser: () => user,
+    getTokenExpiresAt: () => tokenExpiresAt,
     readDatabase,
     appendRow,
     updateRow,

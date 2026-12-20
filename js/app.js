@@ -22,6 +22,10 @@ window.CoffeeApp = window.CoffeeApp || {};
     formError: '',
     authError: '',
     connecting: false,
+    saving: false,
+    modalBusy: false,
+    lastSyncedAt: 0,
+    autoSyncing: false,
     logoSrc: 'assets/logo.png',
   };
 
@@ -1076,8 +1080,8 @@ window.CoffeeApp = window.CoffeeApp || {};
             ${nav.formError ? `<div class="form-error">${escapeHtml(nav.formError)}</div>` : ''}
 
             <div class="form-actions">
-              <button type="button" class="btn btn-ghost" data-action="cancel-form">Cancel</button>
-              <button type="button" class="btn btn-primary" data-action="save-form">${isEdit ? 'Save Changes' : 'Create Subscription'}</button>
+              <button type="button" class="btn btn-ghost" data-action="cancel-form" ${nav.saving ? 'disabled' : ''}>Cancel</button>
+              <button type="button" class="btn btn-primary" data-action="save-form" ${nav.saving ? 'disabled' : ''}>${nav.saving ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Subscription'}</button>
             </div>
           </form>
         </div>
@@ -1172,8 +1176,8 @@ window.CoffeeApp = window.CoffeeApp || {};
             ${nav.formError ? `<div class="form-error">${escapeHtml(nav.formError)}</div>` : ''}
 
             <div class="form-actions">
-              <button type="button" class="btn btn-ghost" data-action="cancel-form">Cancel</button>
-              <button type="button" class="btn btn-primary" data-action="save-form">${isEdit ? 'Save Changes' : 'Confirm Claim'}</button>
+              <button type="button" class="btn btn-ghost" data-action="cancel-form" ${nav.saving ? 'disabled' : ''}>Cancel</button>
+              <button type="button" class="btn btn-primary" data-action="save-form" ${nav.saving ? 'disabled' : ''}>${nav.saving ? 'Saving…' : isEdit ? 'Save Changes' : 'Confirm Claim'}</button>
             </div>
           </form>
         </div>
@@ -1188,17 +1192,37 @@ window.CoffeeApp = window.CoffeeApp || {};
     const subsCount = store.getSubscribersComputed().length;
     const claimsCount = store.getClaims().length;
     const settings = store.getSettings();
+    const gUser = App.googleSheets.getUser();
+    const lastSyncText = nav.lastSyncedAt
+      ? new Date(nav.lastSyncedAt).toLocaleTimeString('en-US', {
+          hour: 'numeric',
+          minute: '2-digit',
+          second: '2-digit',
+        })
+      : 'Not synced yet';
 
     return `
       <div class="content-wrap narrow">
         <div class="page-header">
           <div>
             <h1 class="page-title">Settings</h1>
-            <div class="page-subtitle">Manage shared records, backups, and profile info.</div>
+            <div class="page-subtitle">Manage shared records, backups, and account.</div>
           </div>
         </div>
 
         <div class="settings-stack">
+          <div class="settings-card">
+            <div class="settings-title">Google Account</div>
+            <div class="settings-desc">
+              Signed in as <strong>${escapeHtml((gUser && gUser.name) || settings.userName || 'Google user')}</strong>${(gUser && gUser.email) || settings.userEmail ? ` (${escapeHtml((gUser && gUser.email) || settings.userEmail)})` : ''}.<br/>
+              Last synced: <strong>${escapeHtml(lastSyncText)}</strong>
+            </div>
+            <div class="btn-row">
+              <button class="btn" data-action="sync">${icons.sync}<span>Sync Now</span></button>
+              <button class="btn btn-danger" data-action="google-sign-out">Sign out</button>
+            </div>
+          </div>
+
           <div class="settings-card">
             <div class="settings-title">Data &amp; Export</div>
             <div class="settings-desc">
@@ -1259,11 +1283,11 @@ window.CoffeeApp = window.CoffeeApp || {};
           <div class="modal-actions">
             ${
               m.cancelLabel !== null
-                ? `<button class="btn btn-ghost" data-action="modal-cancel">${escapeHtml(m.cancelLabel || 'Cancel')}</button>`
+                ? `<button class="btn btn-ghost" data-action="modal-cancel" ${nav.modalBusy ? 'disabled' : ''}>${escapeHtml(m.cancelLabel || 'Cancel')}</button>`
                 : ''
             }
-            <button class="btn ${m.danger ? 'btn-danger' : 'btn-primary'}" data-action="modal-confirm">
-              ${escapeHtml(m.confirmLabel || 'OK')}
+            <button class="btn ${m.danger ? 'btn-danger' : 'btn-primary'}" data-action="modal-confirm" ${nav.modalBusy ? 'disabled' : ''}>
+              ${nav.modalBusy ? 'Working…' : escapeHtml(m.confirmLabel || 'OK')}
             </button>
           </div>
         </div>
@@ -1277,6 +1301,7 @@ window.CoffeeApp = window.CoffeeApp || {};
   }
 
   function openErrorModal(title, error) {
+    if (error && error.code === 'AUTH_EXPIRED') return;
     openModal({
       title,
       bodyHtml: escapeHtml(error && error.message ? error.message : 'The operation failed. Please try again.'),
@@ -1288,6 +1313,7 @@ window.CoffeeApp = window.CoffeeApp || {};
 
   function closeModal() {
     nav.modal = null;
+    nav.modalBusy = false;
     document.getElementById('modal-root').innerHTML = '';
   }
 
@@ -1357,7 +1383,7 @@ window.CoffeeApp = window.CoffeeApp || {};
      Save Handlers
      ------------------------------------------------------------ */
   async function saveCurrentForm() {
-    if (!nav.formDraft) return;
+    if (!nav.formDraft || nav.saving) return;
     if (nav.view === 'New Subscription' || nav.view === 'Subscribers_Form') {
       const d = nav.formDraft;
       if (!String(d.Subscriber_ID || '').trim()) {
@@ -1365,18 +1391,27 @@ window.CoffeeApp = window.CoffeeApp || {};
         render();
         return;
       }
+      nav.saving = true;
+      nav.formError = '';
+      render();
       try {
         if (d.mode === 'edit') {
           await store.updateSubscriber(d.originalId, d);
+          nav.lastSyncedAt = Date.now();
+          nav.saving = false;
           showToast('Subscriber updated');
           goBack();
         } else {
           await store.addSubscriber(d);
+          nav.lastSyncedAt = Date.now();
+          nav.saving = false;
           showToast('Subscription created');
           if (nav.history.length > 0) goBack();
           else switchTab('Subscribers');
         }
       } catch (err) {
+        nav.saving = false;
+        if (err && err.code === 'AUTH_EXPIRED') return;
         nav.formError = err.message || 'Could not save subscriber.';
         render();
       }
@@ -1392,17 +1427,26 @@ window.CoffeeApp = window.CoffeeApp || {};
         render();
         return;
       }
+      nav.saving = true;
+      nav.formError = '';
+      render();
       try {
         if (d.mode === 'edit') {
           await store.updateClaim(d.originalId, d);
+          nav.lastSyncedAt = Date.now();
+          nav.saving = false;
           showToast('Claim updated');
           goBack();
         } else {
           await store.addClaim(d);
+          nav.lastSyncedAt = Date.now();
+          nav.saving = false;
           showToast('Drink claimed');
           goBack();
         }
       } catch (err) {
+        nav.saving = false;
+        if (err && err.code === 'AUTH_EXPIRED') return;
         nav.formError = err.message || 'Could not save claim.';
         render();
       }
@@ -1427,6 +1471,7 @@ window.CoffeeApp = window.CoffeeApp || {};
         try {
           const user = await App.googleSheets.authorize();
           const counts = store.loadSharedDatabase(await App.googleSheets.readDatabase());
+          nav.lastSyncedAt = Date.now();
           store.updateSettings({ userName: user.name, userEmail: user.email });
           nav.connecting = false;
           render();
@@ -1460,6 +1505,9 @@ window.CoffeeApp = window.CoffeeApp || {};
         App.googleSheets.signOut();
         store.resetSharedState();
         nav.history = [];
+        nav.saving = false;
+        nav.modalBusy = false;
+        nav.lastSyncedAt = 0;
         nav.authError = '';
         render();
         break;
@@ -1509,6 +1557,7 @@ window.CoffeeApp = window.CoffeeApp || {};
         if (btn) btn.classList.add('spinning');
         try {
           await store.refreshComputed();
+          nav.lastSyncedAt = Date.now();
           render();
           showToast('Synced');
         } catch (error) {
@@ -1777,11 +1826,21 @@ window.CoffeeApp = window.CoffeeApp || {};
         });
         break;
       case 'modal-cancel':
-        closeModal();
+        if (!nav.modalBusy) closeModal();
         break;
       case 'modal-confirm':
+        if (nav.modalBusy) break;
         if (nav.modal && typeof nav.modal.onConfirm === 'function') {
-          await nav.modal.onConfirm();
+          nav.modalBusy = true;
+          document.getElementById('modal-root').innerHTML = renderModal();
+          try {
+            await nav.modal.onConfirm();
+          } finally {
+            nav.modalBusy = false;
+            if (nav.modal) {
+              document.getElementById('modal-root').innerHTML = renderModal();
+            }
+          }
         } else {
           closeModal();
         }
@@ -1890,13 +1949,42 @@ window.CoffeeApp = window.CoffeeApp || {};
     img.src = 'assets/logo.png';
   }
 
+  async function handleVisibilityChange() {
+    if (document.visibilityState !== 'visible') return;
+    if (!App.googleSheets.isAuthorized() || !store.isSharedReady()) return;
+    if (nav.saving || nav.autoSyncing || nav.formDraft || nav.modal || nav.multiSelect) return;
+    if (Date.now() - nav.lastSyncedAt < 10000) return;
+    nav.autoSyncing = true;
+    try {
+      await store.refreshComputed();
+      nav.lastSyncedAt = Date.now();
+      render();
+    } catch (error) {
+      if (error && error.code === 'AUTH_EXPIRED') return;
+      console.warn('Background auto-sync skipped:', error);
+    } finally {
+      nav.autoSyncing = false;
+    }
+  }
+
   function init() {
+    App.googleSheets.setAuthExpiredHandler((message) => {
+      store.resetSharedState();
+      nav.saving = false;
+      nav.modalBusy = false;
+      nav.modal = null;
+      nav.formDraft = null;
+      nav.formError = '';
+      nav.authError = message || 'Your Google session expired. Please sign in again.';
+      render();
+    });
     document.addEventListener('click', (event) => {
       handleClick(event).catch((error) => openErrorModal('Operation Failed', error));
     });
     document.addEventListener('input', handleInput);
     document.addEventListener('change', handleChange);
     document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     render();
     probeLocalLogo();
   }
